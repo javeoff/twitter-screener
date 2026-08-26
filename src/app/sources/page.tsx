@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { createSource } from '@/app/actions';
+import { SetupNotice } from '@/components/SetupNotice';
 import { listSources } from '@/lib/queries';
 
 export const dynamic = 'force-dynamic';
@@ -7,7 +8,12 @@ export const dynamic = 'force-dynamic';
 const fmt = (d: Date | null) => (d ? d.toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 export default async function SourcesPage() {
-  const rows = await listSources();
+  let rows: Awaited<ReturnType<typeof listSources>>;
+  try {
+    rows = await listSources();
+  } catch (err) {
+    return <SetupNotice error={err} />;
+  }
 
   return (
     <main>

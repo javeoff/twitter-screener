@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SetupNotice } from '@/components/SetupNotice';
 import { SignalCard } from '@/components/SignalCard';
 import { listFeed, listSources } from '@/lib/queries';
 
@@ -10,15 +11,21 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const status = sp.status === 'saved' || sp.status === 'dismissed' || sp.status === 'new' ? sp.status : 'new';
 
-  const [rows, sourceList] = await Promise.all([
-    listFeed({
-      sourceId: sp.source ? Number(sp.source) : undefined,
-      status,
-      minScore: sp.min ? Number(sp.min) : undefined,
-      q: sp.q || undefined,
-    }),
-    listSources(),
-  ]);
+  let rows: Awaited<ReturnType<typeof listFeed>>;
+  let sourceList: Awaited<ReturnType<typeof listSources>>;
+  try {
+    [rows, sourceList] = await Promise.all([
+      listFeed({
+        sourceId: sp.source ? Number(sp.source) : undefined,
+        status,
+        minScore: sp.min ? Number(sp.min) : undefined,
+        q: sp.q || undefined,
+      }),
+      listSources(),
+    ]);
+  } catch (err) {
+    return <SetupNotice error={err} />;
+  }
 
   return (
     <main>

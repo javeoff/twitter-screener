@@ -6,6 +6,7 @@ import {
   testChannel,
   toggleRule,
 } from '@/app/actions';
+import { SetupNotice } from '@/components/SetupNotice';
 import { listChannels, listRules, listSources } from '@/lib/queries';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,14 @@ export const dynamic = 'force-dynamic';
 const digestLabel = { instant: 'сразу', hourly: 'раз в час', daily: 'раз в сутки' } as const;
 
 export default async function AlertsPage() {
-  const [channels, rules, sources] = await Promise.all([listChannels(), listRules(), listSources()]);
+  let channels: Awaited<ReturnType<typeof listChannels>>;
+  let rules: Awaited<ReturnType<typeof listRules>>;
+  let sources: Awaited<ReturnType<typeof listSources>>;
+  try {
+    [channels, rules, sources] = await Promise.all([listChannels(), listRules(), listSources()]);
+  } catch (err) {
+    return <SetupNotice error={err} />;
+  }
 
   return (
     <main>

@@ -11,12 +11,13 @@ export const metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Шапка не должна ронять страницу: если база недоступна, страницы сами
+  // покажут экран настройки.
   let summary = { total: 0, fresh: 0, last24h: 0, spent24h: 0 };
-  let dbError: string | null = null;
   try {
     summary = await stats();
-  } catch (err) {
-    dbError = err instanceof Error ? err.message : String(err);
+  } catch {
+    /* игнорируем — детали покажет SetupNotice */
   }
 
   return (
@@ -37,14 +38,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </div>
         </header>
         <div className="shell">
-          {dbError && (
-            <div className="card">
-              <strong>Нет связи с базой.</strong>
-              <p className="dim" style={{ margin: '6px 0 0' }}>
-                {dbError}. Проверьте DATABASE_URL и что миграции применены (<span className="mono">npm run db:push</span>).
-              </p>
-            </div>
-          )}
           {children}
         </div>
       </body>

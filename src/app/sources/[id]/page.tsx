@@ -7,6 +7,7 @@ import {
   runSourceNow,
   updateSource,
 } from '@/app/actions';
+import { SetupNotice } from '@/components/SetupNotice';
 import { getSource, listRuns, listWatched } from '@/lib/queries';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,13 @@ export default async function SourcePage({ params }: { params: Promise<{ id: str
   const id = Number(rawId);
   if (!Number.isInteger(id)) notFound();
 
-  const source = await getSource(id);
+  // notFound() бросает служебное исключение Next — держим его вне try.
+  let source: Awaited<ReturnType<typeof getSource>>;
+  try {
+    source = await getSource(id);
+  } catch (err) {
+    return <SetupNotice error={err} />;
+  }
   if (!source) notFound();
 
   const [watched, runs] = await Promise.all([
