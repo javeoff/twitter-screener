@@ -280,6 +280,7 @@ export default async function SourcePage({ params }: { params: Promise<{ id: str
                 <th>Постов</th>
                 <th>Новых</th>
                 <th>Сигналов</th>
+                <th>Отсеяно</th>
                 <th>Стоимость</th>
               </tr>
             </thead>
@@ -301,6 +302,19 @@ export default async function SourcePage({ params }: { params: Promise<{ id: str
                   <td className="dim">{r.itemsFetched}</td>
                   <td className="dim">{r.itemsNew}</td>
                   <td className="dim">{r.signalsCreated}</td>
+                  <td>
+                    {r.rejected && Object.keys(r.rejected).length > 0 ? (
+                      <span className="tags">
+                        {Object.entries(r.rejected).map(([reason, count]) => (
+                          <span className="tag" key={reason}>
+                            {reason}: {count}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="dim">—</span>
+                    )}
+                  </td>
                   <td className="dim">${r.costUsd.toFixed(4)}</td>
                 </tr>
               ))}

@@ -160,6 +160,8 @@ export const runs = pgTable(
     itemsFetched: integer('items_fetched').notNull().default(0),
     itemsNew: integer('items_new').notNull().default(0),
     signalsCreated: integer('signals_created').notNull().default(0),
+    /** Причина отсева → сколько постов: показывается в истории прогонов. */
+    rejected: jsonb('rejected').$type<Record<string, number>>(),
     costUsd: doublePrecision('cost_usd').notNull().default(0),
     error: text('error'),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),

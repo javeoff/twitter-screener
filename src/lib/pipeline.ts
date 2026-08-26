@@ -36,6 +36,7 @@ export async function runSource(source: Source): Promise<RunOutcome> {
         itemsFetched: fetched.posts.length,
         itemsNew: result.itemsNew,
         signalsCreated: result.created.length,
+        rejected: result.rejected,
         costUsd: fetched.costUsd,
         finishedAt: new Date(),
       })
@@ -111,11 +112,19 @@ async function fetchForSource(source: Source): Promise<FetchResult> {
   });
 }
 
-export type IngestResult = { itemsNew: number; created: number[] };
+/** Сколько постов отсеялось и по какой причине — иначе «постов 9, сигналов 0» ничего не объясняет. */
+export type RejectionCounts = Record<string, number>;
+
+export type IngestResult = { itemsNew: number; created: number[]; rejected: RejectionCounts };
 
 /** Сохраняет посты и создаёт сигналы для тех, что прошли отбор. */
 export async function ingest(source: Source, incoming: NormalizedPost[]): Promise<IngestResult> {
-  if (incoming.length === 0) return { itemsNew: 0, created: [] };
+  const rejected: RejectionCounts = {};
+  const reject = (reason: string) => {
+    rejected[reason] = (rejected[reason] ?? 0) + 1;
+  };
+
+  if (incoming.length === 0) return { itemsNew: 0, created: [], rejected };
 
   // Один и тот же твит может прийти дважды в рамках одного прогона.
   const unique = [...new Map(incoming.map((p) => [p.id, p])).values()];
@@ -126,7 +135,8 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
     .where(and(eq(signals.sourceId, source.id), inArray(signals.postId, unique.map((p) => p.id))));
   const seenIds = new Set(seen.map((s) => s.postId));
   const fresh = unique.filter((p) => !seenIds.has(p.id));
-  if (fresh.length === 0) return { itemsNew: 0, created: [] };
+  if (seenIds.size > 0) rejected['уже были'] = seenIds.size;
+  if (fresh.length === 0) return { itemsNew: 0, created: [], rejected };
 
   await persist(fresh);
   await touchWatched(source, fresh);
@@ -135,8 +145,9 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
   for (const post of fresh) {
     const m = match(post, source.config.filters);
     if (m.passed) passed.push({ post, m });
+    else reject(m.reason);
   }
-  if (passed.length === 0) return { itemsNew: fresh.length, created: [] };
+  if (passed.length === 0) return { itemsNew: fresh.length, created: [], rejected };
 
   const ai = source.config.ai;
   const verdicts =
@@ -147,7 +158,10 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
   const rows = passed
     .map((p, i) => {
       const verdict = verdicts[i];
-      if (ai.enabled && verdict && verdict.score < ai.minScore) return null;
+      if (ai.enabled && verdict && verdict.score < ai.minScore) {
+        reject(`AI ниже порога ${ai.minScore}`);
+        return null;
+      }
       const aiScore = verdict?.score ?? null;
       return {
         sourceId: source.id,
@@ -159,7 +173,7 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
     })
     .filter((r): r is NonNullable<typeof r> => r !== null);
 
-  if (rows.length === 0) return { itemsNew: fresh.length, created: [] };
+  if (rows.length === 0) return { itemsNew: fresh.length, created: [], rejected };
 
   const inserted = await db
     .insert(signals)
@@ -167,7 +181,7 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
     .onConflictDoNothing({ target: [signals.sourceId, signals.postId] })
     .returning({ id: signals.id });
 
-  return { itemsNew: fresh.length, created: inserted.map((r) => r.id) };
+  return { itemsNew: fresh.length, created: inserted.map((r) => r.id), rejected };
 }
 
 async function persist(list: NormalizedPost[]): Promise<void> {
