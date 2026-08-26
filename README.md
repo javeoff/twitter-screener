@@ -48,8 +48,8 @@ npm run worker                # в отдельном терминале: пла
 | `APIFY_TOKEN` | да | чтение данных X |
 | `ADMIN_PASSWORD` | в проде да | basic auth на весь интерфейс; без неё прод отвечает 503 |
 | `CRON_SECRET` | нет | защита `/api/cron/tick`; он же работает как Bearer-токен для REST API |
-| `ANTHROPIC_API_KEY` | нет | AI-оценка релевантности |
-| `ANTHROPIC_MODEL` | нет | по умолчанию `claude-opus-5` |
+| `OPENROUTER_API_KEY` | нет | AI-оценка релевантности |
+| `OPENROUTER_MODEL` | нет | по умолчанию `openai/gpt-5.6-sol` |
 | `RESEND_API_KEY`, `ALERT_EMAIL_FROM` | нет | почтовые алерты |
 | `APIFY_TWEET_ACTOR` | нет | по умолчанию `apidojo~tweet-scraper` |
 | `APP_BASE_URL` | нет | ссылки внутри алертов |
@@ -104,7 +104,7 @@ $0.5–1.2 в день.
 1. **База.** Storage → создать Postgres (подойдёт Neon из маркетплейса) и подключить к проекту —
    `DATABASE_URL` подставится автоматически. Или прописать свой.
 2. **Settings → Environment Variables:** добавить `APIFY_TOKEN`, `ADMIN_PASSWORD`, `CRON_SECRET`
-   и `APP_BASE_URL` (адрес самого деплоя). При необходимости — `ANTHROPIC_API_KEY`, `RESEND_API_KEY`.
+   и `APP_BASE_URL` (адрес самого деплоя). При необходимости — `OPENROUTER_API_KEY`, `RESEND_API_KEY`.
 3. **Redeploy** — переменные подхватываются только новой сборкой.
 4. **Применить схему** одним запросом:
 
@@ -136,10 +136,14 @@ Cron уже описан в `vercel.json` и вызывает `/api/cron/tick` �
 Авторизация: basic auth админки либо `Authorization: Bearer $CRON_SECRET`.
 
 ```
-GET  /api/sources                     список источников со статистикой
-GET  /api/signals?source=1&status=new&min=0.7&q=docs&limit=50
-POST /api/sources/:id/run             принудительный прогон
-POST /api/cron/tick                   тик планировщика
+GET   /api/sources                    список источников со статистикой
+GET   /api/sources/:id                источник целиком, вместе с конфигом
+PATCH /api/sources/:id                правка: name, enabled, intervalMinutes, config
+GET   /api/signals?source=1&status=new&min=0.7&q=docs&limit=50
+POST  /api/sources/:id/run            принудительный прогон
+POST  /api/cron/tick                  тик планировщика
+POST  /api/admin/migrate              применить схему к базе
+POST  /api/admin/seed                 создать примеры источников
 ```
 
 Плюс исходящие вебхуки: канал типа «произвольный webhook» шлёт JSON с подписью
@@ -150,7 +154,7 @@ HMAC-SHA256 в заголовке `x-screener-signature`.
 ```
 src/lib/apify/      клиент Apify и адаптер актора (единственное место, знающее про акторов)
 src/lib/matcher.ts  фильтры и правило-скоринг
-src/lib/ai.ts       AI-оценка релевантности
+src/lib/ai.ts       AI-оценка релевантности через OpenRouter
 src/lib/pipeline.ts прогон источника: забрать → отсеять → оценить → создать сигналы
 src/lib/alerts/     каналы доставки и рассылка по правилам
 src/lib/scheduler.ts тик планировщика

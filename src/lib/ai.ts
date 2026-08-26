@@ -1,16 +1,48 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import type { NormalizedPost } from './types';
 
-const Verdict = z.object({
-  index: z.number().int(),
-  score: z.number().min(0).max(1),
-  reason: z.string(),
-});
-const Verdicts = z.object({ verdicts: z.array(Verdict) });
+/**
+ * AI-оценка релевантности через OpenRouter.
+ * Модель задаётся OPENROUTER_MODEL, по умолчанию openai/gpt-5.6-sol.
+ */
+const ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const DEFAULT_MODEL = 'openai/gpt-5.6-sol';
 
-export type AiVerdict = { score: number; reason: string };
+const Verdicts = z.object({
+  verdicts: z.array(
+    z.object({
+      index: z.number().int(),
+      score: z.number().min(0).max(1),
+      reason: z.string(),
+    }),
+  ),
+});
+
+/** Схема для structured outputs — модель обязана вернуть ровно эту форму. */
+const JSON_SCHEMA = {
+  name: 'relevance_verdicts',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      verdicts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            index: { type: 'integer' },
+            score: { type: 'number' },
+            reason: { type: 'string' },
+          },
+          required: ['index', 'score', 'reason'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['verdicts'],
+    additionalProperties: false,
+  },
+} as const;
 
 const SYSTEM = `Ты — фильтр релевантности для аутрич-CRM в X (Twitter).
 Тебе дают бриф продукта и пачку постов. Для каждого поста оцени, насколько он является
@@ -20,20 +52,76 @@ const SYSTEM = `Ты — фильтр релевантности для аутр
 1.0  автор прямо ищет решение, которое даёт продукт, либо жалуется на проблему, которую продукт закрывает
 0.7  автор в целевой аудитории и тема смежная — ответ будет уместен
 0.4  тема совпадает, но повода написать нет
-0.1  не по теме, реклама, новость без автора-человека, тред-ботовский контент
+0.1  не по теме, реклама, новость без автора-человека, ботовский контент
 0.0  мусор
 
 reason — одно предложение по-русски: почему такая оценка и за что зацепиться в ответе.
-Отвечай ровно одним объектом на каждый пост, поле index обязано совпадать с номером поста.`;
+Верни ровно один объект на каждый пост, поле index обязано совпадать с номером поста.`;
 
-let cached: Anthropic | null = null;
-function client(): Anthropic {
-  if (!cached) cached = new Anthropic();
-  return cached;
-}
+export type AiVerdict = { score: number; reason: string };
 
 export function aiAvailable(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  return Boolean(process.env.OPENROUTER_API_KEY);
+}
+
+export function aiModel(): string {
+  return process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
+}
+
+/** Снимает обёртку ```json ... ```, если модель проигнорировала structured output. */
+function stripFences(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  return (fenced ? fenced[1] : text).trim();
+}
+
+async function complete(userContent: string): Promise<string> {
+  const res = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      'content-type': 'application/json',
+      // OpenRouter показывает их в статистике аккаунта — помогает понять, что тратит бюджет.
+      'http-referer': process.env.APP_BASE_URL ?? 'https://twitter-screener.local',
+      'x-title': 'twitter-screener',
+    },
+    body: JSON.stringify({
+      model: aiModel(),
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: userContent },
+      ],
+      response_format: { type: 'json_schema', json_schema: JSON_SCHEMA },
+      temperature: 0,
+    }),
+  });
+
+  const body = await res.text();
+  if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${body.slice(0, 300)}`);
+
+  const parsed = JSON.parse(body);
+  // OpenRouter кладёт ошибки провайдера в тело успешного ответа.
+  if (parsed.error) throw new Error(`OpenRouter: ${JSON.stringify(parsed.error).slice(0, 300)}`);
+
+  const content = parsed.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || content.trim() === '') {
+    throw new Error('OpenRouter вернул пустой ответ');
+  }
+  return content;
+}
+
+function render(posts: NormalizedPost[]): string {
+  return posts
+    .map((p, i) => {
+      const age = Math.round((Date.now() - p.createdAt.getTime()) / 60_000);
+      return [
+        `### Пост ${i}`,
+        `Автор: @${p.author.handle} (${p.author.followers} подписчиков)`,
+        `Био автора: ${p.author.bio ?? '—'}`,
+        `Возраст: ${age} мин · лайков ${p.likeCount} · ответов ${p.replyCount}`,
+        `Текст: ${p.text}`,
+      ].join('\n');
+    })
+    .join('\n\n');
 }
 
 /**
@@ -50,30 +138,14 @@ export async function scorePosts(
 
   for (let offset = 0; offset < posts.length; offset += batchSize) {
     const batch = posts.slice(offset, offset + batchSize);
-    const rendered = batch
-      .map((p, i) => {
-        const age = Math.round((Date.now() - p.createdAt.getTime()) / 60_000);
-        return [
-          `### Пост ${i}`,
-          `Автор: @${p.author.handle} (${p.author.followers} подписчиков)`,
-          `Био автора: ${p.author.bio ?? '—'}`,
-          `Возраст: ${age} мин · лайков ${p.likeCount} · ответов ${p.replyCount}`,
-          `Текст: ${p.text}`,
-        ].join('\n');
-      })
-      .join('\n\n');
-
     try {
-      const response = await client().messages.parse({
-        model: process.env.ANTHROPIC_MODEL ?? 'claude-opus-5',
-        max_tokens: 8000,
-        system: SYSTEM,
-        messages: [
-          { role: 'user', content: `# Бриф продукта\n${brief}\n\n# Посты\n${rendered}` },
-        ],
-        output_config: { effort: 'low', format: zodOutputFormat(Verdicts) },
-      });
-      for (const v of response.parsed_output?.verdicts ?? []) {
+      const content = await complete(`# Бриф продукта\n${brief}\n\n# Посты\n${render(batch)}`);
+      const result = Verdicts.safeParse(JSON.parse(stripFences(content)));
+      if (!result.success) {
+        console.error('[ai] неожиданная форма ответа:', result.error.message.slice(0, 200));
+        continue;
+      }
+      for (const v of result.data.verdicts) {
         if (v.index >= 0 && v.index < batch.length) {
           out[offset + v.index] = { score: v.score, reason: v.reason };
         }

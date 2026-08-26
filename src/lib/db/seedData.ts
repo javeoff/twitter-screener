@@ -23,7 +23,7 @@ export async function seed(): Promise<SeedResult> {
   const accountsConfig = defaultConfig('accounts');
   accountsConfig.filters.languages = ['en'];
   accountsConfig.filters.minAuthorFollowers = 100;
-  accountsConfig.ai = { enabled: false, brief: BRIEF, minScore: 0.5 };
+  accountsConfig.ai = { enabled: true, brief: BRIEF, minScore: 0.5 };
 
   const [watchSource] = await db
     .insert(sources)
@@ -60,7 +60,7 @@ export async function seed(): Promise<SeedResult> {
   searchConfig.filters.languages = ['en'];
   searchConfig.filters.minAuthorFollowers = 100;
   searchConfig.filters.excludeTerms = ['giveaway', 'airdrop', 'promo code'];
-  searchConfig.ai = { enabled: false, brief: BRIEF, minScore: 0.55 };
+  searchConfig.ai = { enabled: true, brief: BRIEF, minScore: 0.55 };
 
   const [searchSource] = await db
     .insert(sources)
