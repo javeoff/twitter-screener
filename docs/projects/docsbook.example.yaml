@@ -1,0 +1,169 @@
+# Пример конфига проекта. Смена продукта = новый такой файл, изменений в коде нет.
+# Docsbook: превращает GitHub-репозиторий в документационный сайт.
+
+id: docsbook
+name: Docsbook
+
+product_brief: |
+  Docsbook превращает GitHub-репозиторий в документационный сайт: markdown из репо →
+  задеплоенные доки с поиском, AI-чатом по документации, аналитикой (какие страницы читают,
+  что ищут и не находят, где обрываются пути) и авто-переводами.
+  Отличие от конкурентов: аналитика поведения читателей и AI-поддержка встроены, а не
+  прикручены сбоку; доки живут в репозитории и не расходятся с кодом.
+  Free / Pro $85 / Business $200 в месяц.
+
+icp:
+  include:
+    - Основатели и разработчики dev-tools, API, SDK, open-source библиотек
+    - DevRel и technical writers в небольших командах
+    - Команды 2–50 человек с публичным GitHub и слабой или отсутствующей документацией
+    - Проекты, только что сделавшие публичный запуск
+  exclude:
+    - Крупные корпорации с готовым docs-стеком и командой
+    - Не-технические продукты без документации как таковой
+    - Агентства и фрилансеры без собственного продукта
+    - Аккаунты младше 60 дней, < 100 подписчиков, без ссылки в био
+
+competitors:
+  - mintlify
+  - gitbook
+  - readme (readme.io)
+  - docusaurus
+  - nextra
+  - fumadocs
+  - docsify
+  - archbee
+
+sources:
+  - kind: search_query
+    trigger: A1                      # запрос рекомендации
+    schedule: "*/20 * * * *"
+    query: >
+      ("what do you use for docs" OR "documentation tool" OR "docs platform"
+       OR "how do you host docs" OR "best docs site generator")
+      -filter:retweets -filter:replies lang:en
+
+  - kind: search_query
+    trigger: A2                      # жалоба на конкурента
+    schedule: "*/30 * * * *"
+    query: >
+      (mintlify OR gitbook OR readme.io OR docusaurus)
+      (expensive OR slow OR "too expensive" OR alternative OR "switching from" OR frustrated)
+      -filter:retweets lang:en
+
+  - kind: search_query
+    trigger: A4                      # прямая миграция — горячий
+    schedule: "*/15 * * * *"
+    query: >
+      ("migrating from" OR "moving off" OR "replacing") (mintlify OR gitbook OR readme.io)
+      -filter:retweets lang:en
+
+  - kind: search_query
+    trigger: B1                      # запуск
+    schedule: "0 * * * *"
+    query: >
+      ("just shipped" OR "just launched" OR "we're live" OR "v1.0")
+      (SDK OR API OR "open source" OR "dev tool" OR library)
+      -filter:retweets lang:en
+
+  - kind: search_query
+    trigger: B2                      # найм под смежную роль
+    schedule: "0 */4 * * *"
+    query: >
+      ("we're hiring" OR "hiring a") ("technical writer" OR devrel OR "developer experience"
+       OR "documentation engineer") -filter:retweets lang:en
+
+  - kind: mentions
+    trigger: D3
+    schedule: "*/10 * * * *"
+    terms: [docsbook, "docsbook.io", "@docsbook"]
+
+  - kind: competitor_replies         # реплаи под аккаунтами конкурентов
+    trigger: A2
+    schedule: "0 */2 * * *"
+    accounts: [mintlify, GitbookIO, readmeio, docusaurus]
+
+  - kind: follower_graph             # пополнение watchlist подписчиками конкурентов
+    trigger: C1
+    schedule: "0 4 * * 1"            # раз в неделю
+    accounts: [mintlify, GitbookIO, readmeio]
+    filters:
+      min_followers: 150
+      bio_matches: ["founder", "building", "devrel", "engineer", "open source", "indie"]
+      has_website: true
+
+  - kind: list
+    trigger: C4
+    schedule: "0 5 * * *"
+    lists: []                        # заполнить id кураторских списков по devtools
+
+# Специфичная для продукта квалификация: разбор сайта из био.
+enrichment:
+  website_probe:
+    paths: ["/", "/docs", "/documentation", "/api"]
+    detect:
+      - id: no_docs                  # доков нет вообще — лучший лид
+        weight: 1.0
+      - id: readme_only              # доки = README в репозитории
+        weight: 0.9
+      - id: docusaurus               # self-hosted, боль с поддержкой
+        weight: 0.8
+      - id: mintlify
+        weight: 0.7
+      - id: gitbook
+        weight: 0.7
+      - id: has_mature_docs          # взрослый готовый стек — низкий приоритет
+        weight: 0.2
+  find_email: true
+  check_dm_open: true
+
+scoring:
+  weights: { icp: 1.0, intent: 1.2, window: 1.0, reach: 0.6 }
+  threshold: 0.55
+  hot_threshold: 0.8                 # выше — мгновенный алерт, а не дайджест
+  window_tau_hours: { A1: 2, A2: 12, A4: 48, B1: 36, B2: 168, B3: 336 }
+
+reply_style:
+  language: en
+  max_chars: 260
+  no_links_in_first_touch: true
+  tone: >
+    Разработчик разработчику. Конкретно и по делу, без маркетинга, без превосходных степеней.
+    Уместен личный опыт. Продукт упоминается как факт, а не как оффер.
+  forbidden:
+    - "Great question!"
+    - эмодзи в начале
+    - "Check out"
+    - прямые выпады в адрес конкурентов
+  stances: [helpful, helpful_product, reframe, question]
+  default_stance_by_intent:
+    low: helpful
+    medium: question
+    high: helpful_product
+
+senders:
+  - handle: "<твой аккаунт>"
+    daily_limits: { reply: 15, dm: 5, follow: 20, like: 60 }
+    warmup_stage: 1
+
+guardrails:
+  account_cooldown_days: 30
+  one_reply_per_conversation: true
+  require_manual_approval: [reply, dm, quote]
+  auto: [like, follow]
+
+alerts:
+  - name: hot-signals
+    condition: { min_score: 0.8 }
+    channel: discord
+    throttle_minutes: 10
+  - name: migration-intent
+    condition: { trigger_type: [A4] }
+    channel: discord
+    throttle_minutes: 0
+  - name: daily-digest
+    condition: { min_score: 0.55 }
+    channel: email
+    digest: daily
+
+budget_usd_per_day: 3
