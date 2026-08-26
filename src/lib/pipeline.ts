@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql as raw } from 'drizzle-orm';
 import { db } from './db/index';
-import { accounts, posts, runs, signals, sources, watchedAccounts } from './db/schema';
+import { accounts, posts, runs, seenPosts, signals, sources, watchedAccounts } from './db/schema';
 import type { Source } from './db/schema';
 import { fetchAccountPosts, fetchSearchPosts, type FetchResult } from './apify/tweetScraper';
 import { combine, match } from './matcher';
@@ -129,16 +129,22 @@ export async function ingest(source: Source, incoming: NormalizedPost[]): Promis
   // Один и тот же твит может прийти дважды в рамках одного прогона.
   const unique = [...new Map(incoming.map((p) => [p.id, p])).values()];
 
+  // Дедуп по всем виденным постам, а не только по ставшим сигналами:
+  // иначе отсеянные возвращались бы каждый прогон и снова шли в AI-оценку.
   const seen = await db
-    .select({ postId: signals.postId })
-    .from(signals)
-    .where(and(eq(signals.sourceId, source.id), inArray(signals.postId, unique.map((p) => p.id))));
+    .select({ postId: seenPosts.postId })
+    .from(seenPosts)
+    .where(and(eq(seenPosts.sourceId, source.id), inArray(seenPosts.postId, unique.map((p) => p.id))));
   const seenIds = new Set(seen.map((s) => s.postId));
   const fresh = unique.filter((p) => !seenIds.has(p.id));
   if (seenIds.size > 0) rejected['уже были'] = seenIds.size;
   if (fresh.length === 0) return { itemsNew: 0, created: [], rejected };
 
   await persist(fresh);
+  await db
+    .insert(seenPosts)
+    .values(fresh.map((p) => ({ sourceId: source.id, postId: p.id })))
+    .onConflictDoNothing();
   await touchWatched(source, fresh);
 
   const passed: { post: NormalizedPost; m: Extract<ReturnType<typeof match>, { passed: true }> }[] = [];

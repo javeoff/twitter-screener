@@ -15,6 +15,13 @@
       "when": 1787742569097,
       "tag": "0001_run_rejections",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787742772106,
+      "tag": "0002_seen_posts",
+      "breakpoints": true
     }
   ]
 }

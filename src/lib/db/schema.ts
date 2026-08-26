@@ -6,6 +6,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -118,6 +119,25 @@ export const signals = pgTable(
     index('signals_created_at_idx').on(t.createdAt),
     index('signals_status_idx').on(t.status),
   ],
+);
+
+/**
+ * Что источник уже видел — независимо от того, стал ли пост сигналом.
+ * Без этого отсеянные посты приходили бы заново каждый прогон и каждый раз
+ * заново уходили в AI-оценку, то есть в деньги.
+ */
+export const seenPosts = pgTable(
+  'seen_posts',
+  {
+    sourceId: integer('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.sourceId, t.postId] })],
 );
 
 export const alertChannels = pgTable('alert_channels', {
